@@ -1,0 +1,34 @@
+# Python virtual environment & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend build & deps
+node_modules/
+frontend/dist/
+frontend/coverage/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Trained models & generated artifacts
+*.pkl
+*.joblib
+*.onnx
+*.h5
+backend/models/
+backend/artifacts/
+
+# Logs & OS files
+logs/
+*.log
+.DS_Store
+Thumbs.db
