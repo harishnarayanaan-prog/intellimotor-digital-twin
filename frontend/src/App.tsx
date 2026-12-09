@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AlertsAndDiagnosticsPanel } from './components/AlertsAndDiagnosticsPanel';
 import { ControlPanel } from './components/ControlPanel';
 import { FaultInjectorPanel } from './components/FaultInjectorPanel';
 import { HeaderBar } from './components/HeaderBar';
 import { TelemetryCards } from './components/TelemetryCards';
-import { TelemetryCharts } from './components/TelemetryCharts';
 import { motorApi } from './hooks/useMotorApi';
+
+const TelemetryCharts = lazy(() =>
+  import('./components/TelemetryCharts').then((m) => ({
+    default: m.TelemetryCharts,
+  }))
+);
 import { useTelemetrySocket } from './hooks/useTelemetrySocket';
 import type {
   DiagnosticsResponse,
@@ -111,7 +116,18 @@ export function App() {
           />
         </div>
 
-        <TelemetryCharts history={history} greyedOut={greyedOut} />
+        <Suspense
+          fallback={
+            <div
+              data-testid="charts-loading"
+              className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs text-slate-400"
+            >
+              Loading telemetry charts...
+            </div>
+          }
+        >
+          <TelemetryCharts history={history} greyedOut={greyedOut} />
+        </Suspense>
 
         <AlertsAndDiagnosticsPanel
           alerts={frame?.alerts ?? []}
