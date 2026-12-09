@@ -1,6 +1,6 @@
 # Verification Matrix
 
-> **Allowed Status Labels:** `Implemented` | `Unit-test verified` | `Integration-test verified` | `Build verified` | `Simulation verified` | `Hardware verified` | `Not verified`
+> **Allowed Status Labels:** `Implemented` | `Unit-test verified` | `Integration-test verified` | `Mock-verified` | `Lint verified` | `Build verified` | `Simulation verified` | `Hardware verified` | `Not verified`
 >
 > **Hardware Disclaimer:** IntelliMotor is a software-only digital twin. No physical motor or sensor hardware was used (`Hardware verified` is not applicable).
 
@@ -18,6 +18,7 @@
 | WebSocket telemetry stream (`WS /ws/telemetry`, `"source": "simulated"`) | `backend/app/api/ws.py`, `state.py` | `backend/tests/test_api.py::test_websocket_telemetry_stream` | Integration-test verified |
 | Synthetic ML dataset, 23 window features, run-split Isolation Forest | `backend/app/ml/dataset.py`, `features.py`, `train.py` | `backend/tests/test_ml.py`, `python -m app.ml.train` | Simulation verified |
 | ML save/reload prediction determinism & `GET /api/ml/status` | `backend/app/ml/train.py`, `routes.py` | `backend/tests/test_ml.py` (`test_train_save_reload_predictions_match`, `test_api_ml_status_with_saved_model`) | Integration-test verified |
-| React + TypeScript dashboard (`SIMULATED DATA` badge, controls, charts, stale/error states) | `frontend/src/*` | `frontend/src/test/App.test.tsx` (`npm test`) | Unit-test verified |
-| Frontend TypeScript check & Vite production bundle | `frontend/` | `npm run build` (`tsc --noEmit && vite build`) | Build verified |
+| React + TypeScript dashboard (`SIMULATED DATA` badge, controls, lazy charts, stale/backoff/error states) | `frontend/src/*` | `frontend/src/test/App.test.tsx` (9 tests via fake WebSocket & mocked `fetch`, `npm run test:coverage`: 98.73% stmts/lines, 91.36% branch) | Mock-verified |
+| Frontend TypeScript type check | `frontend/src/*` | `npm run lint` (`tsc --noEmit`, 0 errors) | Lint verified |
+| Frontend Vite production bundle & code splitting | `frontend/vite.config.ts`, `App.tsx` | `npm run build` (main `236.58 kB`, `recharts` `410.71 kB`, `icons` `14.09 kB`, `TelemetryCharts` `3.06 kB`; 0 chunk warnings) | Build verified |
 | Docker containerization | — | Not implemented (COULD tier) | Not verified |

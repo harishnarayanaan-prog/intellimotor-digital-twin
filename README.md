@@ -75,6 +75,12 @@ npm run build
 | `GET /api/ml/status` | Isolation Forest metadata & held-out metrics | `200` |
 | `WS /ws/telemetry` | Live `10 Hz` `TelemetryFrame` JSON stream | WebSocket |
 
+## Frontend Build & Test Metrics
+
+- **Vitest + React Testing Library (`npm run test:coverage`)**: 9 passed (`src/test/App.test.tsx` with fake `WebSocket` and mocked `fetch`), **98.73%** statements/lines, **91.36%** branches (`@vitest/coverage-v8@3.2.4`).
+- **Type Check (`npm run lint`)**: `tsc --noEmit` — 0 errors.
+- **Production Bundle (`npm run build`)**: Code-split via `React.lazy` + `Suspense` (`TelemetryCharts`) and Vite `manualChunks` (`recharts`, `icons`), reducing the main entry chunk from **664.30 kB** (gzip `190.75 kB`, with >500 kB warning) to **236.58 kB** (gzip `72.70 kB`, **no chunk-size warning**), alongside `recharts` (`410.71 kB`), `icons` (`14.09 kB`), and `TelemetryCharts` (`3.06 kB`).
+
 ## Known Limitations
 
 - Simplified steady-state / quasi-dynamic induction motor model — not a full electromagnetic ($dq$-axis) transient simulation.
