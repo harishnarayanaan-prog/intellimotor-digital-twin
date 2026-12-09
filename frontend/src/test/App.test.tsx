@@ -26,6 +26,10 @@ class MockWebSocket {
     this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent<string>);
   }
 
+  emitRawMessage(raw: string) {
+    this.onmessage?.({ data: raw } as MessageEvent<string>);
+  }
+
   emitError() {
     this.onerror?.();
   }
@@ -96,6 +100,11 @@ describe('IntelliMotor Dashboard App', () => {
                 {
                   fault_type: 'overload',
                   description: 'Overload up to 140%',
+                  severity_range: [0, 1],
+                },
+                {
+                  fault_type: 'bearing_degradation',
+                  description: 'High-frequency bearing vibration',
                   severity_range: [0, 1],
                 },
               ],
@@ -198,21 +207,58 @@ describe('IntelliMotor Dashboard App', () => {
     expect(screen.getByTestId('current-value')).toHaveTextContent('6.95 A');
     expect(screen.getByTestId('alerts-list')).toHaveTextContent('OVERLOAD_CURRENT');
 
-    // Advance clock > 2 seconds without receiving another frame -> stale warning
+    // Advance clock > 2 seconds without receiving another frame -> stale warning + greyed out
     act(() => {
       vi.advanceTimersByTime(2300);
     });
     expect(screen.getByTestId('stale-warning')).toBeInTheDocument();
     expect(screen.getByTestId('connection-badge')).toHaveTextContent('Stale > 2s');
+    const telemetrySection = screen.getByLabelText('Live Simulated Telemetry Readings');
+    expect(telemetrySection.className).toContain('opacity-50');
+    expect(telemetrySection.className).toContain('grayscale');
+    expect(screen.getByTestId('simulated-badge')).toHaveTextContent('SIMULATED DATA');
 
     // Simulate disconnect
     act(() => {
       ws.emitClose();
     });
     expect(screen.getByTestId('connection-badge')).toHaveTextContent('Disconnected');
+    expect(screen.getByTestId('simulated-badge')).toHaveTextContent('SIMULATED DATA');
   });
 
-  it('triggers motor start, stop, load, and fault injection API requests', async () => {
+  it('handles auto-reconnect with exponential backoff and keeps SIMULATED DATA badge visible', () => {
+    vi.useFakeTimers();
+    render(<App />);
+    expect(screen.getByTestId('simulated-badge')).toHaveTextContent('SIMULATED DATA');
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    act(() => {
+      MockWebSocket.instances[0].emitClose();
+    });
+    expect(screen.getByTestId('connection-badge')).toHaveTextContent('Disconnected — retrying (#1)');
+    expect(screen.getByTestId('simulated-badge')).toHaveTextContent('SIMULATED DATA');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(screen.getByTestId('connection-badge')).toHaveTextContent('Reconnecting (attempt 1)...');
+
+    act(() => {
+      MockWebSocket.instances[1].emitClose();
+    });
+    expect(screen.getByTestId('connection-badge')).toHaveTextContent('Disconnected — retrying (#2)');
+    act(() => {
+      vi.advanceTimersByTime(1900);
+    });
+    expect(MockWebSocket.instances).toHaveLength(2);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(MockWebSocket.instances).toHaveLength(3);
+  });
+
+  it('triggers motor start, stop, reset, load, and fault injection API requests', async () => {
     render(<App />);
     const ws = MockWebSocket.instances[0];
 
@@ -225,6 +271,9 @@ describe('IntelliMotor Dashboard App', () => {
       expect(screen.getByRole('button', { name: /start/i })).toBeEnabled();
     });
 
+    expect(screen.getByRole('button', { name: /clear fault/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /stop/i })).toBeDisabled();
+
     fireEvent.click(screen.getByRole('button', { name: /start/i }));
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
@@ -233,24 +282,119 @@ describe('IntelliMotor Dashboard App', () => {
       );
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /inject fault/i }));
+    fireEvent.click(screen.getByRole('button', { name: /reset/i }));
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/api/faults/activate'),
+        expect.stringContaining('/api/motor/reset'),
         expect.objectContaining({ method: 'POST' })
       );
     });
 
+    fireEvent.change(screen.getByLabelText(/simulated fault mode/i), {
+      target: { value: 'bearing_degradation' },
+    });
+    fireEvent.change(screen.getByLabelText(/fault severity/i), {
+      target: { value: '0.6' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /inject fault/i }));
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/faults/activate'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ fault_type: 'bearing_degradation', severity: 0.6 }),
+        })
+      );
+    });
+
+    fireEvent.change(screen.getByLabelText(/shaft load setpoint/i), {
+      target: { value: '90' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /apply load setpoint/i }));
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/api/motor/load'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ load_percent: 90 }),
+        })
+      );
+    });
+  });
+
+  it('enables Clear Fault when fault is active and calls clear endpoint', async () => {
+    render(<App />);
+    const ws = MockWebSocket.instances[0];
+    act(() => {
+      ws.emitOpen();
+      ws.emitMessage(
+        makeSampleFrame({
+          motor_state: 'RUNNING',
+          active_fault: 'overload',
+          fault_severity: 0.8,
+        })
+      );
+    });
+
+    const clearBtn = screen.getByRole('button', { name: /clear fault/i });
+    expect(clearBtn).toBeEnabled();
+    expect(screen.getByTestId('active-fault-badge')).toHaveTextContent('overload (s=0.80)');
+
+    fireEvent.click(clearBtn);
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/faults/clear'),
         expect.objectContaining({ method: 'POST' })
       );
     });
   });
 
-  it('displays error connection state and action errors returned by backend', async () => {
+  it('renders empty alerts state and critical alerts list', async () => {
+    render(<App />);
+    const ws = MockWebSocket.instances[0];
+    act(() => {
+      ws.emitOpen();
+      ws.emitMessage(makeSampleFrame({ alerts: [] }));
+    });
+    expect(
+      screen.getByText(/no active threshold alerts in current simulated frame/i)
+    ).toBeInTheDocument();
+
+    act(() => {
+      ws.emitMessage(
+        makeSampleFrame({
+          alerts: [
+            {
+              code: 'THERMAL_TRIP',
+              severity: 'critical',
+              message: 'Winding temperature exceeded trip threshold.',
+              metric: 'winding_temp_c',
+              value: 132.5,
+              threshold: 120.0,
+            },
+          ],
+        })
+      );
+    });
+    expect(screen.getByTestId('alerts-list')).toHaveTextContent('THERMAL_TRIP');
+  });
+
+  it('renders TelemetryCharts lazily with Suspense fallback then chart headings', async () => {
+    render(<App />);
+    expect(screen.getByTestId('charts-loading')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /Rolling History: Current \(A\) & Temperatures/i,
+        {},
+        { timeout: 25000 }
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Vibration RMS Trend & Components \(mm\/s\)/i)
+    ).toBeInTheDocument();
+  }, 30000);
+
+  it('displays error connection state on malformed JSON, error event, and backend HTTP errors', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -266,15 +410,15 @@ describe('IntelliMotor Dashboard App', () => {
             JSON.stringify({
               source: 'simulated',
               motor_state: 'RUNNING',
-              health_status: 'healthy',
-              active_fault: 'normal',
-              fault_severity: 0,
-              tripped: false,
+              health_status: 'critical',
+              active_fault: 'overheating',
+              fault_severity: 0.9,
+              tripped: true,
               alerts: [],
               ml_anomaly_score: null,
               ml_is_anomaly: null,
               ml_status: 'not_trained',
-              recommendations: ['Nominal'],
+              recommendations: ['Inspect cooling'],
             }),
             { status: 200 }
           );
@@ -313,8 +457,30 @@ describe('IntelliMotor Dashboard App', () => {
     });
 
     act(() => {
+      ws.emitRawMessage('{bad-json');
+    });
+    expect(screen.getByTestId('connection-badge')).toHaveTextContent(
+      'Received malformed telemetry JSON frame.'
+    );
+    expect(screen.getByTestId('simulated-badge')).toHaveTextContent('SIMULATED DATA');
+
+    act(() => {
       ws.emitError();
     });
     expect(screen.getByTestId('connection-badge')).toHaveTextContent('Connection Error');
+  });
+
+  it('handles WebSocket constructor throwing an error', () => {
+    vi.stubGlobal(
+      'WebSocket',
+      class ThrowingWebSocket {
+        constructor() {
+          throw new Error('WS blocked');
+        }
+      }
+    );
+    render(<App />);
+    expect(screen.getByTestId('connection-badge')).toHaveTextContent('WS blocked');
+    expect(screen.getByTestId('simulated-badge')).toHaveTextContent('SIMULATED DATA');
   });
 });
