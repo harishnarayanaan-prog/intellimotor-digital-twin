@@ -11,7 +11,9 @@ from app.domain.thermal import (
     thermal_derivative_c_per_s,
 )
 from app.domain.vibration import compute_vibration_rms
+from app.domain.faults import FaultType
 from app.domain.simulator import MotorSimulator
+from app.ml.dataset import generate_synthetic_dataset
 
 
 def test_thermal_ode_and_convergence() -> None:
@@ -161,3 +163,22 @@ def test_simulator_invalid_inputs() -> None:
         sim.set_load(125.0)
     with pytest.raises(ValueError):
         sim.step(dt_s=0.0)
+
+
+def test_dataset_generation_determinism_across_independent_runs() -> None:
+    kwargs = {
+        "normal_seeds": [101, 102],
+        "fault_seeds_per_type": {
+            FaultType.OVERLOAD: [201],
+            FaultType.BEARING_DEGRADATION: [301],
+        },
+        "sample_rate_hz": 10.0,
+    }
+    runs_a, meta_a = generate_synthetic_dataset(**kwargs)
+    runs_b, meta_b = generate_synthetic_dataset(**kwargs)
+
+    assert meta_a == meta_b
+    assert len(runs_a) == len(runs_b) == 4
+    for ra, rb in zip(runs_a, runs_b, strict=True):
+        assert ra.run_id == rb.run_id
+        assert [f.model_dump() for f in ra.frames] == [f.model_dump() for f in rb.frames]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.faults import FaultType
 from app.domain.state_machine import MotorState
@@ -87,11 +87,15 @@ class TelemetryFrame(BaseModel):
 class LoadSetpointRequest(BaseModel):
     """Request body for updating shaft load setpoint (0-120% of rated)."""
 
+    model_config = ConfigDict(extra="forbid")
+
     load_percent: float = Field(..., ge=0.0, le=120.0)
 
 
 class FaultActivateRequest(BaseModel):
     """Request body for activating a simulated fault."""
+
+    model_config = ConfigDict(extra="forbid")
 
     fault_type: str = Field(..., min_length=1)
     severity: float = Field(..., ge=0.0, le=1.0)
