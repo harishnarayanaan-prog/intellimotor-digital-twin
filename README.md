@@ -47,11 +47,11 @@ Open `http://localhost:5173` in your browser.
 ### 3. Running Automated Tests & Production Build
 
 ```powershell
-# Backend tests (51 tests)
+# Backend tests (73 tests) with coverage
 cd D:\Projects\IntelliMotor\backend
-..\.venv\Scripts\pytest.exe -v
+..\.venv\Scripts\pytest.exe --cov=app --cov-report=term-missing -v
 
-# Frontend tests (4 tests) and production build
+# Frontend tests (13 tests) and production build
 cd D:\Projects\IntelliMotor\frontend
 npm test
 npm run build
@@ -77,9 +77,9 @@ npm run build
 
 ## Frontend Build & Test Metrics
 
-- **Vitest + React Testing Library (`npm run test:coverage`)**: 9 passed (`src/test/App.test.tsx` with fake `WebSocket` and mocked `fetch`), **98.73%** statements/lines, **91.36%** branches (`@vitest/coverage-v8@3.2.4`).
+- **Vitest + React Testing Library (`npm run test:coverage`)**: 13 passed (`src/test/App.test.tsx`: 9, `src/test/useTelemetrySocket.test.ts`: 4, with fake `WebSocket` and mocked `fetch`), **98.83%** statements/lines, **91.85%** branches (`useTelemetrySocket.ts`: **75.00%** branches, `@vitest/coverage-v8@3.2.4`).
 - **Type Check (`npm run lint`)**: `tsc --noEmit` — 0 errors.
-- **Production Bundle (`npm run build`)**: Code-split via `React.lazy` + `Suspense` (`TelemetryCharts`) and Vite `manualChunks` (`recharts`, `icons`), reducing the main entry chunk from **664.30 kB** (gzip `190.75 kB`, with >500 kB warning) to **236.58 kB** (gzip `72.70 kB`, **no chunk-size warning**), alongside `recharts` (`410.71 kB`), `icons` (`14.09 kB`), and `TelemetryCharts` (`3.06 kB`).
+- **Production Bundle (`npm run build`)**: Code-split into chunks via `React.lazy` + `Suspense` (`TelemetryCharts`) and Vite `manualChunks` (`recharts`, `icons`), splitting the bundle into `recharts` (`410.71 kB`, gzip `112.22 kB`), `index` (`236.58 kB`, gzip `72.70 kB`), `icons` (`14.09 kB`, gzip `5.49 kB`), and `TelemetryCharts` (`3.06 kB`, gzip `1.02 kB`) with **no chunk-size warning** (the bundle was split into chunks, not reduced in total size).
 
 ## Known Limitations
 

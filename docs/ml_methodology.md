@@ -11,31 +11,32 @@
    - Slices each simulation run independently using fixed 20-sample windows (`2.0 s` at `10 Hz`, stride `10`), never crossing run boundaries.
    - Extracts **23 features**: mean/std/min/max/RMS of line current, mean/max current unbalance %, mean/std rotor speed, mean slip, mean PF, mean efficiency, mean/std/max total vibration RMS, mean vibration band components ($1\times$, HF bearing, torque ripple, broadband), and mean + least-squares linear slope ($dT/dt$) for winding and bearing temperatures.
 3. **Leakage-Free Split Strategy (`train.py`):**
-   - Partitioned **strictly by simulation run / seed**:
-     - Train seeds: `1000–1019` (20 normal runs, 100 windows)
-     - Validation seeds: `2000–2007` (8 normal) + `2100+` (18 fault runs across 6 types) = 26 runs, 130 windows
-     - Held-out Test seeds: `3000–3009` (10 normal) + `3100+` (24 fault runs across 6 types) = 34 runs, 170 windows
+   - Partitioned **strictly by simulation run / seed** (207 synthetic runs total):
+     - Train seeds: `1000–1059` (60 normal runs, 300 windows)
+     - Validation seeds: `2000–2019` (20 normal) + `2100+` (42 fault runs, 7 per type across 6 types) = 62 runs, 310 windows
+     - Held-out Test seeds: `3000–3024` (25 normal) + `3100+` (60 fault runs, 10 per type across 6 types) = 85 runs, 425 windows
    - `StandardScaler` and `IsolationForest(n_estimators=150, contamination=0.02, random_state=42)` are fitted **only** on the `normal` training windows.
-   - Decision threshold on `-model.decision_function(X_scaled)` is tuned **only** on the validation split (`best threshold = -0.036933`, `val_f1 = 0.9508`).
+   - Decision threshold on `-model.decision_function(X_scaled)` is tuned **only** on the validation split (`best threshold = -0.016384`, `val_f1 = 0.9882`).
 
 ## Observed Held-Out Test Evaluation
 
-Command run: `D:\Projects\IntelliMotor\.venv\Scripts\python.exe -m app.ml.train`
+Command run: `D:\Projects\IntelliMotor\.venv\Scripts\python.exe -m app.ml.train` (dataset generation: `3.677 s`, training & eval: `0.866 s`)
 
-| Metric | Observed Result (Held-Out Test Runs) |
-|---|---:|
-| Confusion Matrix | `TN = 36`, `FP = 14`, `FN = 4`, `TP = 116` |
-| Precision | `0.8923` |
-| Recall | `0.9667` |
-| F1 Score | `0.9280` |
-| `overload` recall | `1.0000` |
-| `bearing_degradation` recall | `1.0000` |
-| `rotor_imbalance` recall | `1.0000` |
-| `phase_imbalance` recall | `1.0000` |
-| `overheating` recall | `0.8500` |
-| `abnormal_vibration` recall | `0.9500` |
+| Metric | Baseline (80 runs) | Scaled Dataset (207 runs) |
+|---|---:|---:|
+| Confusion Matrix | `TN = 36, FP = 14, FN = 4, TP = 116` | `TN = 117, FP = 8, FN = 1, TP = 299` |
+| Precision | `0.8923` | `0.9739` |
+| Recall | `0.9667` | `0.9967` |
+| F1 Score | `0.9280` | `0.9852` |
+| Normal-Window FPR | — | `0.0640` (`8 / 125`) |
+| `overload` recall | `1.0000` | `1.0000` |
+| `bearing_degradation` recall | `1.0000` | `1.0000` |
+| `rotor_imbalance` recall | `1.0000` | `1.0000` |
+| `phase_imbalance` recall | `1.0000` | `1.0000` |
+| `overheating` recall | `0.8500` | `1.0000` |
+| `abnormal_vibration` recall | `0.9500` | `0.9800` |
 
 ## Limitations
 
-- Unsupervised `IsolationForest` achieves `0.85` recall on `overheating` because low-severity (`0.45`) early thermal windows overlap with high-load normal winding temperatures (`FP = 14` on high-load normal runs).
+- Unsupervised `IsolationForest` still produces `8` false positives across `125` normal test windows (`FPR = 0.0640`) on high-load normal runs and `1` false negative on `abnormal_vibration` (`0.9800` recall).
 - Model artifacts (`backend/models/isolation_forest.joblib` and `evaluation_report.json`) are stored locally (gitignored) and regenerated deterministically via `python -m app.ml.train`.
