@@ -120,7 +120,7 @@ def build_feature_table(
                 "source": run.source,
                 "synthetic": run.synthetic,
             }
-            for name, val in zip(FEATURE_NAMES, vec):
+            for name, val in zip(FEATURE_NAMES, vec, strict=True):
                 row[name] = float(val)
             rows.append(row)
 

@@ -10,6 +10,7 @@ Leakage prevention:
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -32,16 +33,17 @@ def build_default_run_splits() -> tuple[list[SimulatedRun], list[SimulatedRun], 
     fault_types = [ft for ft in FaultType if ft != FaultType.NORMAL]
 
     # Disjoint seed blocks: train (1000..), val (2000..), test (3000..)
-    train_normal_seeds = list(range(1000, 1020))  # 20 normal runs
-    val_normal_seeds = list(range(2000, 2008))    # 8 normal runs
-    test_normal_seeds = list(range(3000, 3010))   # 10 normal runs
+    # Pre-registered 207-run split: 60 train normal, 62 val (20 normal + 42 fault), 85 test (25 normal + 60 fault)
+    train_normal_seeds = list(range(1000, 1060))  # 60 normal runs
+    val_normal_seeds = list(range(2000, 2020))    # 20 normal runs
+    test_normal_seeds = list(range(3000, 3025))   # 25 normal runs
 
     val_fault_seeds = {
-        ft: [2100 + idx * 20 + j for j in range(3)]
+        ft: [2100 + idx * 20 + j for j in range(7)]
         for idx, ft in enumerate(fault_types)
     }
     test_fault_seeds = {
-        ft: [3100 + idx * 20 + j for j in range(4)]
+        ft: [3100 + idx * 20 + j for j in range(10)]
         for idx, ft in enumerate(fault_types)
     }
 
@@ -87,8 +89,11 @@ def train_and_evaluate(
     out_dir = output_dir or DEFAULT_MODEL_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    t_gen_start = time.perf_counter()
     train_runs, val_runs, test_runs, dataset_meta = build_default_run_splits()
+    gen_duration_s = time.perf_counter() - t_gen_start
 
+    t_train_start = time.perf_counter()
     train_df = build_feature_table(train_runs, window_size=window_size, stride=stride)
     val_df = build_feature_table(val_runs, window_size=window_size, stride=stride)
     test_df = build_feature_table(test_runs, window_size=window_size, stride=stride)
@@ -137,6 +142,8 @@ def train_and_evaluate(
     precision = float(precision_score(y_test, y_pred, zero_division=0))
     recall = float(recall_score(y_test, y_pred, zero_division=0))
     f1 = float(f1_score(y_test, y_pred, zero_division=0))
+    normal_fpr = float(fp / (tn + fp)) if (tn + fp) > 0 else 0.0
+    train_eval_duration_s = time.perf_counter() - t_train_start
 
     per_fault_recall: dict[str, float] = {}
     for ft in FaultType:
@@ -183,7 +190,12 @@ def train_and_evaluate(
             "precision": round(precision, 4),
             "recall": round(recall, 4),
             "f1": round(f1, 4),
+            "normal_fpr": round(normal_fpr, 4),
             "per_fault_recall": per_fault_recall,
+        },
+        "runtime_seconds": {
+            "dataset_generation_s": round(gen_duration_s, 3),
+            "training_and_eval_s": round(train_eval_duration_s, 3),
         },
     }
     report_path = out_dir / "evaluation_report.json"
