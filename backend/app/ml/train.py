@@ -155,6 +155,21 @@ def train_and_evaluate(
                 float(np.mean(y_pred[mask.to_numpy()] == 1)), 4
             )
 
+    load_by_run = {r.run_id: r.load_percent for r in test_runs}
+    prevalence_adjusted = _compute_prevalence_adjusted_metrics(
+        test_df=test_df,
+        y_test=y_test,
+        y_pred=y_pred,
+        seed=42,
+        n_boot=1000,
+    )
+    fp_by_load = _compute_normal_fp_by_load(
+        test_df=test_df,
+        y_test=y_test,
+        y_pred=y_pred,
+        load_by_run=load_by_run,
+    )
+
     bundle = {
         "scaler": scaler,
         "model": model,
@@ -191,8 +206,11 @@ def train_and_evaluate(
             "recall": round(recall, 4),
             "f1": round(f1, 4),
             "normal_fpr": round(normal_fpr, 4),
+            "fp_per_1000_normal_windows": round(normal_fpr * 1000.0, 2),
             "per_fault_recall": per_fault_recall,
         },
+        "prevalence_adjusted_metrics": prevalence_adjusted,
+        "normal_fp_by_load_percent": fp_by_load,
         "runtime_seconds": {
             "dataset_generation_s": round(gen_duration_s, 3),
             "training_and_eval_s": round(train_eval_duration_s, 3),
@@ -201,6 +219,83 @@ def train_and_evaluate(
     report_path = out_dir / "evaluation_report.json"
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
+
+
+def _compute_normal_fp_by_load(
+    test_df: pd.DataFrame,
+    y_test: np.ndarray,
+    y_pred: np.ndarray,
+    load_by_run: dict[str, float],
+) -> dict[str, dict[str, Any]]:
+    """Bucket normal test windows and false positives by simulation load_percent."""
+    normal_mask = y_test == 0
+    normal_df = test_df[normal_mask].copy()
+    normal_df["load_percent"] = normal_df["run_id"].map(load_by_run)
+    normal_df["is_fp"] = (y_pred[normal_mask] == 1).astype(int)
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for load_val, grp in normal_df.groupby("load_percent", sort=True):
+        n_win = int(len(grp))
+        n_fp = int(grp["is_fp"].sum())
+        buckets[f"{load_val:g}%"] = {
+            "normal_windows": n_win,
+            "false_positives": n_fp,
+            "fpr": round(n_fp / n_win, 4) if n_win > 0 else 0.0,
+        }
+    return buckets
+
+
+def _compute_prevalence_adjusted_metrics(
+    test_df: pd.DataFrame,
+    y_test: np.ndarray,
+    y_pred: np.ndarray,
+    seed: int = 42,
+    n_boot: int = 1000,
+) -> dict[str, Any]:
+    """Run-level bootstrap resampling at 5% and 1% fault prevalence (no retraining)."""
+    normal_runs = sorted(test_df.loc[y_test == 0, "run_id"].unique().tolist())
+    fault_runs = sorted(test_df.loc[y_test == 1, "run_id"].unique().tolist())
+
+    run_indices: dict[str, np.ndarray] = {}
+    for rid in normal_runs + fault_runs:
+        run_indices[rid] = np.flatnonzero((test_df["run_id"] == rid).to_numpy())
+
+    def _ci(arr: list[float]) -> dict[str, float]:
+        a = np.asarray(arr, dtype=np.float64)
+        return {
+            "mean": round(float(np.mean(a)), 4),
+            "ci_95": [round(float(np.percentile(a, 2.5)), 4), round(float(np.percentile(a, 97.5)), 4)],
+        }
+
+    rng = np.random.default_rng(seed)
+    results: dict[str, Any] = {
+        "method": "run_level_bootstrap_1000_replicates_100_runs_per_replicate_seed_42",
+        "scenarios": {},
+    }
+    for label, n_fault_runs in (("prevalence_5pct", 5), ("prevalence_1pct", 1)):
+        n_norm_runs = 100 - n_fault_runs
+        precs, recs, f1s, fp_per_1k = [], [], [], []
+        for _ in range(n_boot):
+            sampled_norm = rng.choice(normal_runs, size=n_norm_runs, replace=True)
+            sampled_fault = rng.choice(fault_runs, size=n_fault_runs, replace=True)
+            idx = np.concatenate([run_indices[r] for r in np.concatenate([sampled_norm, sampled_fault])])
+            yt = y_test[idx]
+            yp = y_pred[idx]
+            cm = confusion_matrix(yt, yp, labels=[0, 1])
+            tn, fp, _fn, _tp = (int(cm[0, 0]), int(cm[0, 1]), int(cm[1, 0]), int(cm[1, 1]))
+            precs.append(float(precision_score(yt, yp, zero_division=0)))
+            recs.append(float(recall_score(yt, yp, zero_division=0)))
+            f1s.append(float(f1_score(yt, yp, zero_division=0)))
+            fp_per_1k.append(float(fp / (tn + fp) * 1000.0) if (tn + fp) > 0 else 0.0)
+        results["scenarios"][label] = {
+            "fault_runs_per_100": n_fault_runs,
+            "normal_runs_per_100": n_norm_runs,
+            "precision": _ci(precs),
+            "recall": _ci(recs),
+            "f1": _ci(f1s),
+            "fp_per_1000_normal_windows": _ci(fp_per_1k),
+        }
+    return results
 
 
 def load_and_predict(

@@ -56,6 +56,9 @@ def test_train_save_reload_predictions_match(tmp_path: Path) -> None:
     assert 0.0 <= metrics["recall"] <= 1.0
     assert 0.0 <= metrics["f1"] <= 1.0
     assert len(metrics["per_fault_recall"]) == 6
+    assert "prevalence_5pct" in report["prevalence_adjusted_metrics"]["scenarios"]
+    assert "prevalence_1pct" in report["prevalence_adjusted_metrics"]["scenarios"]
+    assert "50%" in report["normal_fp_by_load_percent"]
 
     # Reload and verify identical scores & predictions on deterministic test windows
     _, _, test_runs, _ = build_default_run_splits()
