@@ -203,4 +203,30 @@ describe('useTelemetrySocket', () => {
     expect(result.current.connectionState).toBe('error');
     expect(result.current.errorMessage).toBe('WebSocket transport error.');
   });
+
+  it('sets error state on malformed JSON frame and ignores events after unmount', () => {
+    const { result, unmount } = renderHook(() =>
+      useTelemetrySocket('ws://127.0.0.1:8000/ws/telemetry')
+    );
+    const ws = MockWebSocket.instances[0];
+
+    act(() => {
+      ws.emitOpen();
+      ws.onmessage?.(new MessageEvent<string>('message', { data: '{not-valid-json' }));
+    });
+    expect(result.current.connectionState).toBe('error');
+    expect(result.current.errorMessage).toBe('Received malformed telemetry JSON frame.');
+
+    unmount();
+    expect(ws.closed).toBe(true);
+
+    // Triggering handlers after unmount should hit disposed guards cleanly
+    act(() => {
+      ws.emitOpen();
+      ws.emitMessage(makeFrame(99));
+      ws.emitError();
+      ws.emitClose();
+    });
+    expect(MockWebSocket.instances).toHaveLength(1);
+  });
 });

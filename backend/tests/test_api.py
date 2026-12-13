@@ -280,3 +280,21 @@ def test_motor_status_and_untrained_ml_status_branch(tmp_path: Path) -> None:
         assert ml.status_code == 200
         assert ml.json()["trained"] is False
         assert ml.json()["model_loaded"] is False
+
+
+def test_frontend_use_motor_api_contract_bodies() -> None:
+    """Validate exact request bodies sent by frontend/src/hooks/useMotorApi.ts."""
+    app = create_app(seed=42, sample_rate_hz=20.0, start_background_loop=False)
+    with TestClient(app) as client:
+        assert client.post("/api/motor/start").status_code == 200
+        assert client.post("/api/motor/load", json={"load_percent": 75}).status_code == 200
+        assert (
+            client.post(
+                "/api/faults/activate",
+                json={"fault_type": "overheating", "severity": 0.7},
+            ).status_code
+            == 200
+        )
+        assert client.post("/api/faults/clear").status_code == 200
+        assert client.post("/api/motor/stop").status_code == 200
+        assert client.post("/api/motor/reset").status_code == 200
