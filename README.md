@@ -75,6 +75,16 @@ npm run build
 | `GET /api/ml/status` | Isolation Forest metadata & held-out metrics | `200` |
 | `WS /ws/telemetry` | Live `10 Hz` `TelemetryFrame` JSON stream | WebSocket |
 
+## Detector Performance at Realistic Fault Rates
+
+> **Disclaimer:** This is a baseline on synthetic data (`"source": "simulated"`, `"synthetic": true`), not a deployable detector. Raw recall on held-out fault windows is `0.9967` (`299/300`, Wilson 95% CI `[0.9814, 0.9994]`, run-level bootstrap 95% CI `[0.9900, 1.0000]`), which does not change with fault prevalence.
+
+| Scenario | Precision | F1 | False Alarms / 1000 Normal Windows |
+|---|---:|---:|---:|
+| Raw fault-heavy held-out (`70.6%` fault) | `0.9739` | `0.9852` | `64.0` |
+| `5%` fault prevalence (bootstrap mean / analytic) | `0.4518` / `0.4504` | `0.6206` / `0.6205` | `64.70` (`[44.21, 86.37]`) / `64.0` |
+| `1%` fault prevalence (bootstrap mean / analytic) | `0.1385` / `0.1359` | `0.2426` / `0.2392` | `64.14` (`[44.44, 86.87]`) / `64.0` |
+
 ## Frontend Build & Test Metrics
 
 - **Vitest + React Testing Library (`npm run test:coverage`)**: 14 passed (`src/test/App.test.tsx`: 9, `src/test/useTelemetrySocket.test.ts`: 5, with fake `WebSocket` and mocked `fetch`), **98.83%** statements/lines, **93.77%** branches (`useTelemetrySocket.ts`: **90.62%** branches, `@vitest/coverage-v8@3.2.4`).

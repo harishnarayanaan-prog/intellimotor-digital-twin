@@ -28,7 +28,7 @@ Note: The raw held-out test set is **synthetic and fault-heavy** (`125` normal w
 |---|---:|---:|
 | Confusion Matrix | `TN = 36, FP = 14, FN = 4, TP = 116` | `TN = 117, FP = 8, FN = 1, TP = 299` |
 | Precision | `0.8923` | `0.9739` |
-| Recall | `0.9667` | `0.9967` |
+| Recall (`299 / 300` fault windows) | `0.9667` | `0.9967` (Wilson 95% CI `[0.9814, 0.9994]`; run-level bootstrap 95% CI `[0.9900, 1.0000]`) |
 | F1 Score | `0.9280` | `0.9852` |
 | Normal-Window FPR | — | `0.0640` (`8 / 125`, `64.0` FPs / 1000 normal windows) |
 | `overload` recall | `1.0000` | `1.0000` |
@@ -40,12 +40,16 @@ Note: The raw held-out test set is **synthetic and fault-heavy** (`125` normal w
 
 ### Prevalence-Adjusted Evaluation (Same Model, No Retraining)
 
-Run-level bootstrap resampling (`1000` replicates, fixed seed `42`, `100` runs/replicate) over the frozen held-out test runs using the exact same `IsolationForest` and validation threshold (`-0.016384`):
+Recall (`0.9967`, `299 / 300`; Wilson 95% CI `[0.9814, 0.9994]`; run-level bootstrap 95% CI `[0.9900, 1.0000]`) is an intrinsic property of the detector on fault windows and **does not change with fault prevalence**. Precision and F1 depend strongly on prevalence via Bayes' rule:
 
-| Prevalence Scenario | Precision (mean, 95% CI) | Recall (mean, 95% CI) | F1 (mean, 95% CI) | FP / 1000 Normal Windows (mean, 95% CI) |
-|---|---:|---:|---:|---:|
-| **5% fault runs** (`5` fault + `95` normal) | `0.4518` (`[0.3731, 0.5435]`) | `0.9968` (`[0.9600, 1.0000]`) | `0.6206` (`[0.5435, 0.7042]`) | `64.70` (`[44.21, 86.37]`) |
-| **1% fault runs** (`1` fault + `99` normal) | `0.1385` (`[0.1020, 0.1852]`) | `0.9958` (`[1.0000, 1.0000]`) | `0.2426` (`[0.1852, 0.3125]`) | `64.14` (`[44.44, 86.87]`) |
+$$\text{Precision}(p) = \frac{\text{TPR} \cdot p}{\text{TPR} \cdot p + \text{FPR} \cdot (1 - p)}$$
+
+Both analytic prevalence adjustment (`app/ml/reporting.py`) and run-level bootstrap resampling (`1000` replicates, fixed seed `42`, `100` runs/replicate) over the frozen held-out test runs using the exact same `IsolationForest` and validation threshold (`-0.016384`) yield:
+
+| Prevalence Scenario | Precision (bootstrap mean, 95% CI; analytic) | F1 (bootstrap mean, 95% CI; analytic) | FP / 1000 Normal Windows (mean, 95% CI) |
+|---|---:|---:|---:|
+| **5% fault runs** (`5` fault + `95` normal) | `0.4518` (`[0.3731, 0.5435]`; analytic `0.4504`) | `0.6206` (`[0.5435, 0.7042]`; analytic `0.6205`) | `64.70` (`[44.21, 86.37]`; raw `64.0`) |
+| **1% fault runs** (`1` fault + `99` normal) | `0.1385` (`[0.1020, 0.1852]`; analytic `0.1359`) | `0.2426` (`[0.1852, 0.3125]`; analytic `0.2392`) | `64.14` (`[44.44, 86.87]`; raw `64.0`) |
 
 ### False Positives by Shaft Load Percentage (Normal Test Windows)
 
@@ -57,8 +61,10 @@ Run-level bootstrap resampling (`1000` replicates, fixed seed `42`, `100` runs/r
 | `95%` | `25` | `1` | `0.0400` |
 | `105%` | `25` | `1` | `0.0400` |
 
+> **Small-sample observation:** `5` of the `8` normal-window false positives occurred in the `50%` load bucket (`25` windows) while the other four buckets (`65%`, `80%`, `95%`, `105%`) had `0–1` false positives each (`25` windows per bucket). With only `25` windows per bucket (`8` FPs total), this is recorded as an empirical observation rather than a causal claim.
+
 ## Limitations
 
-- Unsupervised `IsolationForest` produces `8` false positives across `125` normal test windows (`FPR = 0.0640`, concentrated at `50%` load with `5/8` FPs rather than high load) and `1` false negative on `abnormal_vibration` (`0.9800` recall).
-- At realistic low fault prevalences (5% and 1%), a `6.4%` normal-window false-positive rate sharply reduces precision (`0.4518` at 5%, `0.1385` at 1%).
+- Unsupervised `IsolationForest` produces `8` false positives across `125` normal test windows (`FPR = 0.0640`; `5/8` observed at `50%` load, `0–1` in other buckets — small-sample observation) and `1` false negative on `abnormal_vibration` (`0.9800` recall).
+- At realistic low fault prevalences (5% and 1%), a `6.4%` normal-window false-positive rate sharply reduces precision (`0.4518` at 5%, `0.1385` at 1%). This is a baseline on synthetic data, not a deployable detector.
 - Model artifacts (`backend/models/isolation_forest.joblib` and `evaluation_report.json`) are stored locally (gitignored) and regenerated deterministically via `python -m app.ml.train`.
